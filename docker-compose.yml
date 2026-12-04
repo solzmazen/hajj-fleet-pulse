@@ -19,7 +19,6 @@ services:
       FAULTS_LOG: /logs/faults.jsonl
     volumes:
       - ./data:/data:ro
-      - ./logs:/logs
       - ./simulator/config.example.json:/config/course.json:ro
     ports:
       - "127.0.0.1:8080:8080"
