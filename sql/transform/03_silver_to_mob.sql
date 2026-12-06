@@ -1,62 +1,74 @@
--- 1. بناء مسارات الحافلات في النظام المتري EPSG:32637
-DROP TABLE IF EXISTS mob.bus_run CASCADE;
+﻿CREATE TABLE IF NOT EXISTS mob.bus_run (
+    b_id bigint NOT NULL,
+    run_no int NOT NULL,
+    traj tgeompoint NOT NULL,
+    PRIMARY KEY (b_id, run_no)
+);
 
-CREATE TABLE mob.bus_run AS
+INSERT INTO mob.bus_run (b_id, run_no, traj)
 SELECT
     b_id,
     run_no,
-    transform(
-        tgeompointSeqSetGaps(
-            array_agg(tgeompoint(geom, sim_ts) ORDER BY sim_ts),
-            maxt => interval '5 minutes'
-        ),
-        32637
+    tgeompointSeqSetGaps(
+        array_agg(tgeompoint(ST_Transform(geom, 32637), sim_ts) ORDER BY sim_ts),
+        maxt => interval '5 minutes'
     ) AS traj
 FROM silver.position
-GROUP BY b_id, run_no;
+GROUP BY b_id, run_no
+ON CONFLICT (b_id, run_no) DO UPDATE SET traj = EXCLUDED.traj;
 
-ALTER TABLE mob.bus_run ADD PRIMARY KEY (b_id, run_no);
-CREATE INDEX idx_mob_bus_run_traj ON mob.bus_run USING GIST (traj);
+CREATE INDEX IF NOT EXISTS idx_mob_bus_run_traj ON mob.bus_run USING GIST (traj);
 
--- 2. استخراج أحداث دخول وخروج الحافلات من مناطق خطتها (ضمن 30 متر)
-DROP TABLE IF EXISTS mob.zone_event CASCADE;
+CREATE TABLE IF NOT EXISTS mob.zone_event (
+    b_id int,
+    run_no int,
+    zone_id int,
+    zone_name text,
+    role text,
+    enter_ts timestamptz,
+    exit_ts timestamptz,
+    dwell interval,
+    plan_id text
+);
 
-CREATE TABLE mob.zone_event AS
-WITH inside_periods AS (
+WITH hits AS (
     SELECT
         r.b_id,
         r.run_no,
-        z.zone_id,
+        bp.plan_id,
+        pz.zone_id,
         z.zone_name,
         pz.role,
-        whenTrue(tIntersects(r.traj, ST_Buffer(z.geom_utm, 30))) AS periods_inside
+        atValues(tIntersects(r.traj, ST_Buffer(z.geom_utm, 30)), true) AS tb
     FROM mob.bus_run r
-    JOIN ref.bus_plan  bp ON bp.b_id = r.b_id
-    JOIN ref.plan_zone pz ON pz.plan_id = bp.plan_id
-    JOIN ref.zone      z  ON z.zone_id = pz.zone_id
-    WHERE eDwithin(r.traj, z.geom_utm, 30)
+    JOIN ref.bus_plan bp ON r.b_id = bp.b_id
+    JOIN ref.plan_zone pz ON bp.plan_id = pz.plan_id
+    JOIN ref.zone z ON pz.zone_id = z.zone_id
+    WHERE eIntersects(r.traj, ST_Buffer(z.geom_utm, 30))
 ),
-split_periods AS (
+spans AS (
     SELECT
-        b_id,
-        run_no,
-        zone_id,
-        zone_name,
-        role,
-        unnest(spans(periods_inside)) AS period
-    FROM inside_periods
-    WHERE periods_inside IS NOT NULL
+        b_id, run_no, plan_id, zone_id, zone_name, role,
+        unnest(spans(getTime(tb))) AS sp
+    FROM hits
+    WHERE tb IS NOT NULL
 )
+INSERT INTO mob.zone_event (b_id, run_no, plan_id, zone_id, zone_name, role, enter_ts, exit_ts, dwell)
 SELECT
-    b_id,
-    run_no,
-    zone_id,
-    zone_name,
-    role,
-    lower(period) AS enter_ts,
-    upper(period) AS exit_ts,
-    upper(period) - lower(period) AS dwell
-FROM split_periods;
+    b_id, run_no, plan_id, zone_id, zone_name, role,
+    lower(sp) AS enter_ts,
+    upper(sp) AS exit_ts,
+    upper(sp) - lower(sp) AS dwell
+FROM spans
+WHERE upper(sp) > lower(sp);
 
-CREATE INDEX idx_mob_zone_event_bus ON mob.zone_event (b_id, run_no);
-CREATE INDEX idx_mob_zone_event_role ON mob.zone_event (role);
+CREATE INDEX IF NOT EXISTS idx_mob_zone_event_plan ON mob.zone_event (plan_id, role);
+CREATE INDEX IF NOT EXISTS idx_mob_zone_event_bus ON mob.zone_event (b_id, run_no);
+
+CREATE OR REPLACE VIEW dw.bus_speed_summary AS
+SELECT
+    b_id::int AS b_id,
+    run_no,
+    ROUND((twAvg(speed(traj)) * 3.6)::numeric, 1) AS avg_kmh,
+    ROUND((length(traj) / 1000.0)::numeric, 2) AS km
+FROM mob.bus_run;

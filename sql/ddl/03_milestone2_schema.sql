@@ -1,9 +1,3 @@
--- تنظيف أي جدول تجريبي سابق
-DROP TABLE IF EXISTS silver.bus_position CASCADE;
-
--- ==========================================
--- 1. جداول المرجع المطبّعة (3NF Reference Schema)
--- ==========================================
 
 CREATE TABLE IF NOT EXISTS ref.company (
     company_id   serial PRIMARY KEY,

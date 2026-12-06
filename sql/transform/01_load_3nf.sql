@@ -1,152 +1,191 @@
--- 1. تعبئة الشركات والمكاتب والناقلين وأنواع الخطط والنقل
-INSERT INTO ref.company (company_name)
-SELECT DISTINCT owner_company_name
-FROM ref.plan
-WHERE owner_company_name IS NOT NULL
+CREATE TABLE IF NOT EXISTS ref.company (
+    company_id int PRIMARY KEY,
+    company_name text UNIQUE NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ref.office (
+    company_id int REFERENCES ref.company(company_id),
+    office_number int NOT NULL,
+    PRIMARY KEY (company_id, office_number)
+);
+
+CREATE TABLE IF NOT EXISTS ref.carrier (
+    carrier_id int PRIMARY KEY,
+    carrier_name text NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ref.plan_type (
+    plan_type_id int PRIMARY KEY,
+    plan_type_name text UNIQUE NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ref.transport_type (
+    transport_type_id int PRIMARY KEY,
+    transport_type_name text UNIQUE NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ref.plan_3nf (
+    plan_id text PRIMARY KEY,
+    plan_type_id int REFERENCES ref.plan_type(plan_type_id),
+    transport_type_id int REFERENCES ref.transport_type(transport_type_id),
+    company_id int,
+    office_number int,
+    carrier_id int REFERENCES ref.carrier(carrier_id),
+    timing_start_at time,
+    timing_end_at time,
+    FOREIGN KEY (company_id, office_number) REFERENCES ref.office(company_id, office_number)
+);
+
+CREATE TABLE IF NOT EXISTS ref.zone (
+    zone_id serial PRIMARY KEY,
+    zone_kind text NOT NULL,
+    zone_name text,
+    geom geometry(Geometry, 4326) NOT NULL,
+    geom_utm geometry(Geometry, 32637) NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ref_zone_utm ON ref.zone USING GIST (geom_utm);
+
+CREATE TABLE IF NOT EXISTS ref.plan_zone (
+    plan_id text REFERENCES ref.plan_3nf(plan_id),
+    zone_id int REFERENCES ref.zone(zone_id),
+    role text NOT NULL,
+    PRIMARY KEY (plan_id, zone_id, role)
+);
+
+CREATE TABLE IF NOT EXISTS ref.bus_3nf (
+    b_id int PRIMARY KEY,
+    plate text,
+    category text,
+    seats int,
+    carrier_id int REFERENCES ref.carrier(carrier_id)
+);
+
+CREATE TABLE IF NOT EXISTS ref.bus_plan (
+    b_id int REFERENCES ref.bus_3nf(b_id),
+    plan_id text REFERENCES ref.plan_3nf(plan_id),
+    PRIMARY KEY (b_id, plan_id)
+);
+
+WITH distinct_companies AS (
+    SELECT DISTINCT owner_company_name AS company_name
+    FROM ref.plan WHERE owner_company_name IS NOT NULL
+)
+INSERT INTO ref.company (company_id, company_name)
+SELECT COALESCE((SELECT MAX(company_id) FROM ref.company), 0) + ROW_NUMBER() OVER (ORDER BY company_name),
+       company_name
+FROM distinct_companies
+WHERE company_name NOT IN (SELECT company_name FROM ref.company)
 ON CONFLICT DO NOTHING;
 
-INSERT INTO ref.office (office_number, company_id)
-SELECT DISTINCT p.owner_office_number, c.company_id
+INSERT INTO ref.office (company_id, office_number)
+SELECT DISTINCT c.company_id, NULLIF(btrim(p.owner_office_number), '')::int
 FROM ref.plan p
 JOIN ref.company c ON p.owner_company_name = c.company_name
-WHERE p.owner_office_number IS NOT NULL
+WHERE NULLIF(btrim(p.owner_office_number), '') IS NOT NULL
 ON CONFLICT DO NOTHING;
 
-INSERT INTO ref.carrier (carrier_name)
-SELECT DISTINCT carrier
-FROM ref.bus_bridge
-WHERE carrier IS NOT NULL
-ON CONFLICT DO NOTHING;
-
-INSERT INTO ref.plan_type (plan_type_name)
-SELECT DISTINCT plan_type_name
-FROM ref.plan
-WHERE plan_type_name IS NOT NULL
-ON CONFLICT DO NOTHING;
-
-INSERT INTO ref.transport_type (transport_type_name)
-SELECT DISTINCT transport_type_name
-FROM ref.plan
-WHERE transport_type_name IS NOT NULL
-ON CONFLICT DO NOTHING;
-
--- 2. تعبئة جدول المناطق الموحد (بدون تكرار) مع نسخة مترية EPSG:32637
-INSERT INTO ref.zone (zone_name, zone_kind, geom, geom_utm)
-SELECT DISTINCT ON (get_parking_name)
-    get_parking_name,
-    'parking',
-    ST_GeomFromText(get_parking_geom, 4326),
-    ST_Buffer(ST_Transform(ST_GeomFromText(get_parking_geom, 4326), 32637), 50)
-FROM ref.plan
-WHERE get_parking_name IS NOT NULL AND get_parking_geom IS NOT NULL
-ON CONFLICT DO NOTHING;
-
-INSERT INTO ref.zone (zone_name, zone_kind, geom, geom_utm)
-SELECT DISTINCT ON (set_parking_name)
-    set_parking_name,
-    'parking',
-    ST_GeomFromText(set_parking_geom, 4326),
-    ST_Buffer(ST_Transform(ST_GeomFromText(set_parking_geom, 4326), 32637), 50)
-FROM ref.plan
-WHERE set_parking_name IS NOT NULL AND set_parking_geom IS NOT NULL
-ON CONFLICT DO NOTHING;
-
-INSERT INTO ref.zone (zone_name, zone_kind, geom, geom_utm)
-SELECT DISTINCT ON (start_point_name)
-    start_point_name,
-    'pickup',
-    ST_GeomFromText(start_point_geom, 4326),
-    ST_Buffer(ST_Transform(ST_GeomFromText(start_point_geom, 4326), 32637), 50)
-FROM ref.plan
-WHERE start_point_name IS NOT NULL AND start_point_geom IS NOT NULL
-ON CONFLICT DO NOTHING;
-
-INSERT INTO ref.zone (zone_name, zone_kind, geom, geom_utm)
-SELECT DISTINCT ON (entrance_name)
-    entrance_name,
-    'entrance',
-    ST_GeomFromText(COALESCE(entrance_polygon, entrance_point_geom), 4326),
-    ST_Buffer(ST_Transform(ST_GeomFromText(COALESCE(entrance_polygon, entrance_point_geom), 4326), 32637), 50)
-FROM ref.plan
-WHERE entrance_name IS NOT NULL AND COALESCE(entrance_polygon, entrance_point_geom) IS NOT NULL
-ON CONFLICT DO NOTHING;
-
-INSERT INTO ref.zone (zone_name, zone_kind, geom, geom_utm)
-SELECT DISTINCT ON (end_point_name)
-    end_point_name,
-    'dropoff',
-    ST_GeomFromText(end_geom, 4326),
-    ST_Buffer(ST_Transform(ST_GeomFromText(end_geom, 4326), 32637), 50)
-FROM ref.plan
-WHERE end_point_name IS NOT NULL AND end_geom IS NOT NULL
-ON CONFLICT DO NOTHING;
-
--- 3. تعبئة جدول الخطط المطبّع
-INSERT INTO ref.plan_3nf (
-    plan_id, office_number, plan_type_id, transport_type_id,
-    period, number_of_buses, allocated_haj, path_geom, internal_path
+WITH distinct_carriers AS (
+    SELECT DISTINCT carrier_name_en AS carrier_name
+    FROM ref.bus WHERE carrier_name_en IS NOT NULL AND btrim(carrier_name_en) <> ''
 )
-SELECT
-    p.plan_id,
-    p.owner_office_number,
-    pt.plan_type_id,
-    tt.transport_type_id,
-    p.period,
-    p.number_of_buses,
-    p.allocated_haj,
-    CASE WHEN p.path_geom IS NOT NULL THEN ST_GeomFromText(p.path_geom, 4326) END,
-    CASE WHEN p.internal_path IS NOT NULL THEN ST_GeomFromText(p.internal_path, 4326) END
+INSERT INTO ref.carrier (carrier_id, carrier_name)
+SELECT COALESCE((SELECT MAX(carrier_id) FROM ref.carrier), 0) + ROW_NUMBER() OVER (ORDER BY carrier_name),
+       carrier_name
+FROM distinct_carriers
+WHERE carrier_name NOT IN (SELECT carrier_name FROM ref.carrier)
+ON CONFLICT DO NOTHING;
+
+WITH distinct_pt AS (
+    SELECT DISTINCT plan_type_name FROM ref.plan WHERE plan_type_name IS NOT NULL
+)
+INSERT INTO ref.plan_type (plan_type_id, plan_type_name)
+SELECT COALESCE((SELECT MAX(plan_type_id) FROM ref.plan_type), 0) + ROW_NUMBER() OVER (ORDER BY plan_type_name),
+       plan_type_name
+FROM distinct_pt
+WHERE plan_type_name NOT IN (SELECT plan_type_name FROM ref.plan_type)
+ON CONFLICT DO NOTHING;
+
+WITH distinct_tt AS (
+    SELECT DISTINCT transport_type_name FROM ref.plan WHERE transport_type_name IS NOT NULL
+)
+INSERT INTO ref.transport_type (transport_type_id, transport_type_name)
+SELECT COALESCE((SELECT MAX(transport_type_id) FROM ref.transport_type), 0) + ROW_NUMBER() OVER (ORDER BY transport_type_name),
+       transport_type_name
+FROM distinct_tt
+WHERE transport_type_name NOT IN (SELECT transport_type_name FROM ref.transport_type)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO ref.plan_3nf (plan_id, plan_type_id, transport_type_id, company_id, office_number, timing_start_at, timing_end_at)
+SELECT p.plan_id, pt.plan_type_id, tt.transport_type_id, c.company_id, NULLIF(btrim(p.owner_office_number), '')::int,
+       p.timing_start_at, p.timing_end_at
 FROM ref.plan p
-LEFT JOIN ref.plan_type pt      ON p.plan_type_name = pt.plan_type_name
+LEFT JOIN ref.plan_type pt ON p.plan_type_name = pt.plan_type_name
 LEFT JOIN ref.transport_type tt ON p.transport_type_name = tt.transport_type_name
-ON CONFLICT DO NOTHING;
+LEFT JOIN ref.company c ON p.owner_company_name = c.company_name
+ON CONFLICT (plan_id) DO NOTHING;
 
--- 4. ربط كل خطة بمناطقها الخمسة (ref.plan_zone)
+WITH raw_zones AS (
+    SELECT plan_id, 'pickup' AS role, start_point_name AS zone_name, ST_GeomFromText(btrim(start_point_geom), 4326) AS geom
+    FROM ref.plan WHERE btrim(COALESCE(start_point_geom, '')) <> ''
+    UNION ALL
+    SELECT plan_id, 'entrance', entrance_name, ST_GeomFromText(btrim(COALESCE(NULLIF(btrim(entrance_polygon), ''), entrance_point_geom)), 4326)
+    FROM ref.plan WHERE btrim(COALESCE(NULLIF(btrim(entrance_polygon), ''), entrance_point_geom, '')) <> ''
+    UNION ALL
+    SELECT plan_id, 'dropoff', end_point_name, ST_GeomFromText(btrim(end_geom), 4326)
+    FROM ref.plan WHERE btrim(COALESCE(end_geom, '')) <> ''
+    UNION ALL
+    SELECT plan_id, 'get_parking', get_parking_name, ST_GeomFromText(btrim(get_parking_geom), 4326)
+    FROM ref.plan WHERE btrim(COALESCE(get_parking_geom, '')) <> ''
+    UNION ALL
+    SELECT plan_id, 'set_parking', set_parking_name, ST_GeomFromText(btrim(set_parking_geom), 4326)
+    FROM ref.plan WHERE btrim(COALESCE(set_parking_geom, '')) <> ''
+),
+dedup_zones AS (
+    SELECT DISTINCT ON (role, ST_AsBinary(geom)) role AS zone_kind, zone_name, geom
+    FROM raw_zones
+)
+INSERT INTO ref.zone (zone_kind, zone_name, geom, geom_utm)
+SELECT zone_kind, zone_name, geom, ST_Transform(geom, 32637)
+FROM dedup_zones
+WHERE NOT EXISTS (
+    SELECT 1 FROM ref.zone z WHERE z.zone_kind = dedup_zones.zone_kind AND ST_AsBinary(z.geom) = ST_AsBinary(dedup_zones.geom)
+);
+
+WITH raw_zones AS (
+    SELECT plan_id, 'pickup' AS role, ST_GeomFromText(btrim(start_point_geom), 4326) AS geom
+    FROM ref.plan WHERE btrim(COALESCE(start_point_geom, '')) <> ''
+    UNION ALL
+    SELECT plan_id, 'entrance', ST_GeomFromText(btrim(COALESCE(NULLIF(btrim(entrance_polygon), ''), entrance_point_geom)), 4326)
+    FROM ref.plan WHERE btrim(COALESCE(NULLIF(btrim(entrance_polygon), ''), entrance_point_geom, '')) <> ''
+    UNION ALL
+    SELECT plan_id, 'dropoff', ST_GeomFromText(btrim(end_geom), 4326)
+    FROM ref.plan WHERE btrim(COALESCE(end_geom, '')) <> ''
+    UNION ALL
+    SELECT plan_id, 'get_parking', ST_GeomFromText(btrim(get_parking_geom), 4326)
+    FROM ref.plan WHERE btrim(COALESCE(get_parking_geom, '')) <> ''
+    UNION ALL
+    SELECT plan_id, 'set_parking', ST_GeomFromText(btrim(set_parking_geom), 4326)
+    FROM ref.plan WHERE btrim(COALESCE(set_parking_geom, '')) <> ''
+)
 INSERT INTO ref.plan_zone (plan_id, zone_id, role)
-SELECT p.plan_id, z.zone_id, 'get_parking'
-FROM ref.plan p
-JOIN ref.zone z ON p.get_parking_name = z.zone_name AND z.zone_kind = 'parking'
+SELECT DISTINCT rz.plan_id, z.zone_id, rz.role
+FROM raw_zones rz
+JOIN ref.zone z ON rz.role = z.zone_kind AND ST_AsBinary(rz.geom) = ST_AsBinary(z.geom)
 ON CONFLICT DO NOTHING;
 
-INSERT INTO ref.plan_zone (plan_id, zone_id, role)
-SELECT p.plan_id, z.zone_id, 'set_parking'
-FROM ref.plan p
-JOIN ref.zone z ON p.set_parking_name = z.zone_name AND z.zone_kind = 'parking'
-ON CONFLICT DO NOTHING;
+INSERT INTO ref.bus_3nf (b_id, plate, category, seats, carrier_id)
+SELECT b.bus_id::int, b.plate, b.category, b.seats, c.carrier_id
+FROM ref.bus b
+LEFT JOIN ref.carrier c ON b.carrier_name_en = c.carrier_name
+WHERE b.bus_id ~ '^\d+$'
+ON CONFLICT (b_id) DO NOTHING;
 
-INSERT INTO ref.plan_zone (plan_id, zone_id, role)
-SELECT p.plan_id, z.zone_id, 'pickup'
-FROM ref.plan p
-JOIN ref.zone z ON p.start_point_name = z.zone_name AND z.zone_kind = 'pickup'
-ON CONFLICT DO NOTHING;
+INSERT INTO ref.bus_3nf (b_id)
+SELECT DISTINCT b_id::int FROM ref.bus_bridge
+WHERE b_id IS NOT NULL
+ON CONFLICT (b_id) DO NOTHING;
 
-INSERT INTO ref.plan_zone (plan_id, zone_id, role)
-SELECT p.plan_id, z.zone_id, 'entrance'
-FROM ref.plan p
-JOIN ref.zone z ON p.entrance_name = z.zone_name AND z.zone_kind = 'entrance'
-ON CONFLICT DO NOTHING;
-
-INSERT INTO ref.plan_zone (plan_id, zone_id, role)
-SELECT p.plan_id, z.zone_id, 'dropoff'
-FROM ref.plan p
-JOIN ref.zone z ON p.end_point_name = z.zone_name AND z.zone_kind = 'dropoff'
-ON CONFLICT DO NOTHING;
-
--- 5. تعبئة جدول الحافلات المطبّع وربطها بالخطط
-INSERT INTO ref.bus_3nf (b_id, bus_id, plate, seats, category, carrier_id)
-SELECT
-    b.b_id,
-    b.bus_id,
-    b.plate,
-    b.seats,
-    b.category,
-    c.carrier_id
-FROM ref.bus_bridge b
-LEFT JOIN ref.carrier c ON b.carrier = c.carrier_name
-ON CONFLICT DO NOTHING;
-
-INSERT INTO ref.bus_plan (b_id, plan_id, trips)
-SELECT b.b_id, b.plan_id, COALESCE(b.trips, 1)
-FROM ref.bus_bridge b
-JOIN ref.plan_3nf p ON b.plan_id = p.plan_id
+INSERT INTO ref.bus_plan (b_id, plan_id)
+SELECT DISTINCT b_id::int, plan_id FROM ref.bus_bridge
+WHERE b_id::int IN (SELECT b_id FROM ref.bus_3nf) AND plan_id IN (SELECT plan_id FROM ref.plan_3nf)
 ON CONFLICT DO NOTHING;
