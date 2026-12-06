@@ -1,12 +1,12 @@
-
 CREATE TABLE IF NOT EXISTS ref.company (
     company_id   serial PRIMARY KEY,
     company_name text NOT NULL UNIQUE
 );
 
 CREATE TABLE IF NOT EXISTS ref.office (
-    office_number text PRIMARY KEY,
-    company_id    integer NOT NULL REFERENCES ref.company(company_id)
+    company_id    int REFERENCES ref.company(company_id),
+    office_number int NOT NULL,
+    PRIMARY KEY (company_id, office_number)
 );
 
 CREATE TABLE IF NOT EXISTS ref.carrier (
@@ -24,64 +24,48 @@ CREATE TABLE IF NOT EXISTS ref.transport_type (
     transport_type_name text NOT NULL UNIQUE
 );
 
--- جدول المناطق الموحد (بدون تكرار، مع نسخة مترية EPSG:32637 جاهزة للتحليل)
-CREATE TABLE IF NOT EXISTS ref.zone (
-    zone_id   serial PRIMARY KEY,
-    zone_name text NOT NULL,
-    zone_kind text NOT NULL CHECK (zone_kind IN ('parking', 'pickup', 'entrance', 'dropoff')),
-    geom      geometry(Geometry, 4326) NOT NULL,
-    geom_utm  geometry(Geometry, 32637) NOT NULL,
-    UNIQUE (zone_name, zone_kind)
-);
-
-CREATE INDEX IF NOT EXISTS idx_ref_zone_utm ON ref.zone USING GIST (geom_utm);
-
--- جدول الخطط المطبّع
 CREATE TABLE IF NOT EXISTS ref.plan_3nf (
     plan_id           text PRIMARY KEY,
-    office_number     text REFERENCES ref.office(office_number),
-    plan_type_id      integer REFERENCES ref.plan_type(plan_type_id),
-    transport_type_id integer REFERENCES ref.transport_type(transport_type_id),
-    period            text,
-    number_of_buses   integer CHECK (number_of_buses >= 0),
-    allocated_haj     integer CHECK (allocated_haj >= 0),
-    path_geom         geometry(Geometry, 4326),
-    internal_path     geometry(Geometry, 4326)
+    company_id        int,
+    office_number     int,
+    plan_type_id      int REFERENCES ref.plan_type(plan_type_id),
+    transport_type_id int REFERENCES ref.transport_type(transport_type_id),
+    FOREIGN KEY (company_id, office_number) REFERENCES ref.office(company_id, office_number)
 );
 
--- جدول ربط الخطة بالمناطق (مواقف، تحميل، بوابة دخول، تنزيل)
+CREATE TABLE IF NOT EXISTS ref.zone (
+    zone_id   serial PRIMARY KEY,
+    zone_kind text NOT NULL CHECK (zone_kind IN ('pickup', 'entrance', 'dropoff', 'get_parking', 'set_parking')),
+    geom      geometry(Geometry, 4326) NOT NULL,
+    geom_utm  geometry(Geometry, 32637) NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ref_zone_utm ON ref.zone USING GIST (geom_utm);
+
 CREATE TABLE IF NOT EXISTS ref.plan_zone (
-    plan_id text NOT NULL REFERENCES ref.plan_3nf(plan_id),
-    zone_id integer NOT NULL REFERENCES ref.zone(zone_id),
-    role    text NOT NULL CHECK (role IN ('get_parking', 'set_parking', 'pickup', 'entrance', 'dropoff')),
-    PRIMARY KEY (plan_id, role)
+    plan_id text REFERENCES ref.plan_3nf(plan_id),
+    zone_id int REFERENCES ref.zone(zone_id),
+    role    text NOT NULL,
+    PRIMARY KEY (plan_id, zone_id, role)
 );
 
--- جدول الحافلات المطبّع
 CREATE TABLE IF NOT EXISTS ref.bus_3nf (
-    b_id       integer PRIMARY KEY,
-    bus_id     text NOT NULL UNIQUE,
-    plate      text NOT NULL,
-    seats      integer CHECK (seats > 0),
+    b_id       int PRIMARY KEY,
+    plate      text,
     category   text,
-    carrier_id integer REFERENCES ref.carrier(carrier_id)
+    seats      int CHECK (seats > 0),
+    carrier_id int REFERENCES ref.carrier(carrier_id)
 );
 
--- جدول ربط الحافلة بالخطة
 CREATE TABLE IF NOT EXISTS ref.bus_plan (
-    b_id    integer PRIMARY KEY REFERENCES ref.bus_3nf(b_id),
-    plan_id text NOT NULL REFERENCES ref.plan_3nf(plan_id),
-    trips   integer DEFAULT 1 CHECK (trips >= 1)
+    b_id    int REFERENCES ref.bus_3nf(b_id),
+    plan_id text REFERENCES ref.plan_3nf(plan_id),
+    PRIMARY KEY (b_id, plan_id)
 );
-
--- ==========================================
--- 2. جداول طبقة التنظيف وجودة البيانات (Silver & DQ)
--- ==========================================
 
 CREATE TABLE IF NOT EXISTS silver.position (
     position_id bigint PRIMARY KEY,
-    b_id        integer NOT NULL REFERENCES ref.bus_3nf(b_id),
-    run_no      integer NOT NULL,
+    b_id        int NOT NULL REFERENCES ref.bus_3nf(b_id),
+    run_no      int NOT NULL,
     st          bigint NOT NULL,
     dt          bigint NOT NULL,
     sim_ts      timestamptz NOT NULL,
