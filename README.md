@@ -54,6 +54,7 @@ Before running the project, ensure the following tools are installed on your mac
 
 1. Ensure **Python 3.10 or higher** is installed (`python --version`).
 2. Clone the repository and navigate into the project folder:
+<<<<<<< HEAD
 
 ```powershell
    git clone <YOUR\\\_GITHUB\\\_REPO\\\_URL>
@@ -67,6 +68,13 @@ Before running the project, ensure the following tools are installed on your mac
    .\\\\.venv\\\\Scripts\\\\Activate.ps1
    pip install -r ingest\\\\requirements.txt
    ```
+=======
+   ```powershell
+   git clone https://github.com/solzmazen/hajj-fleet-pulse
+   cd hajj-fleet-pulse
+   ```
+
+>>>>>>> 21ef9a1a5af614dcab1da050589a2486105b76ca
 
 \---
 
@@ -166,3 +174,8 @@ Get-Content sql\\\\analytics\\\\q3\\\_row\\\_rate.sql | docker compose exec -T d
 
 * **Google Gemini:** Used for debugging SQL syntax and WKT geometry parsing issues, optimizing PostGIS/MobilityDB spatial queries, simplifying analytical scripts, and structuring project documentation. All code, schemas, and query outputs were independently tested, verified, and understood by the team.
 
+<<<<<<< HEAD
+=======
+## 5. AI Tools Disclosure
+- **Google Gemini:** Used for debugging SQL syntax and WKT geometry parsing issues, optimizing PostGIS/MobilityDB spatial queries, simplifying analytical scripts, and structuring project documentation. All code, schemas, and query outputs were independently tested, verified, and understood by the team.
+>>>>>>> 21ef9a1a5af614dcab1da050589a2486105b76ca
