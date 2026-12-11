@@ -124,9 +124,18 @@ class Ingester:
                     conn = await psycopg.AsyncConnection.connect(self.a.dsn, autocommit=True)
                 await conn.execute(
                     "INSERT INTO raw.sim_status (runs, running, finished, window_start, window_end,"
-                    " speed_factor, active_buses, payload) VALUES (%s,%s,%s,%s,%s,%s,%s,%s::jsonb)",
-                    (st.get("runs"), st.get("running"), st.get("finished"), st.get("windowStart"),
-                     st.get("windowEnd"), st.get("speedFactor"), st.get("activeBuses"), json.dumps(st)),
+                    " speed_factor, active_buses, reports_sent, payload) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)",
+                    (
+                        st.get("runs"),
+                        st.get("running"),
+                        st.get("finished"),
+                        st.get("windowStart"),
+                        st.get("windowEnd"),
+                        st.get("speedFactor"),
+                        st.get("activeBuses"),
+                        st.get("reportsSent"),
+                        json.dumps(st),
+                    ),
                 )
             except Exception as e:
                 log.warning("status poll failed: %r", e)
