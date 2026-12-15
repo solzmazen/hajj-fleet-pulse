@@ -52,7 +52,7 @@ Before running the project, ensure the following tools are installed on your mac
 1. Ensure **Python 3.10 or higher** is installed (`python --version`).
 2. Clone the repository and navigate into the project folder:
    ```powershell
-   git clone [https://github.com/solzmazen/hajj-fleet-pulse](https://github.com/solzmazen/hajj-fleet-pulse)
+   git clone https://github.com/solzmazen/hajj-fleet-pulse
    cd hajj-fleet-pulse
    ```
 3. *(Recommended)* Create and activate a virtual environment, then install the required packages:
