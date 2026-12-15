@@ -18,7 +18,8 @@ End-to-end spatio-temporal data engineering pipeline for Hajj shuttle bus teleme
 ├── sql/
 │   ├── ddl/
 │   │   ├── 01_raw.sql            # Raw landing tables (position, sim_status, load_audit)
-│   │   └── 02_ref_3nf.sql        # Normalized 3NF reference schema, Silver & DQ tables
+│   │   ├── 02_ref_staging.sql    # Reference staging tables (plan, bus, bus_bridge)
+│   │   └── 03_ref_3nf.sql        # Normalized 3NF reference schema, Silver & DQ tables
 │   ├── transform/
 │   │   ├── 01_load_3nf.sql       # Populates 3NF tables and deduplicates spatial zones
 │   │   ├── 02_raw_to_silver.sql  # Data quality rules & simulated timestamp conversion
@@ -51,7 +52,7 @@ Before running the project, ensure the following tools are installed on your mac
 1. Ensure **Python 3.10 or higher** is installed (`python --version`).
 2. Clone the repository and navigate into the project folder:
    ```powershell
-   git clone <YOUR_GITHUB_REPO_URL>
+   git clone [https://github.com/solzmazen/hajj-fleet-pulse](https://github.com/solzmazen/hajj-fleet-pulse)
    cd hajj-fleet-pulse
    ```
 3. *(Recommended)* Create and activate a virtual environment, then install the required packages:
@@ -85,51 +86,47 @@ The `docker-compose.yml` file launches two services:
 
 ## 4. Step-by-Step Pipeline Execution
 
-Run all commands below in **PowerShell** from the project root directory in exact order:
+You can execute the SQL scripts below either via **PowerShell** commands (from the project root directory) or by opening and running the `.sql` files directly in **DBeaver** (`Ctrl+A` then `Ctrl+Enter`):
 
 ### Step 1: Create Database Schemas & Tables (DDL)
+Run the three DDL files (`sql\ddl\01_raw.sql`, `sql\ddl\02_ref_staging.sql`, and `sql\ddl\03_ref_3nf.sql`) in DBeaver, or execute via PowerShell:
 ```powershell
 Get-Content sql\ddl\01_raw.sql | docker compose exec -T db psql -U student -d transit -v ON_ERROR_STOP=1
-Get-Content sql\ddl\02_ref_3nf.sql | docker compose exec -T db psql -U student -d transit -v ON_ERROR_STOP=1
+Get-Content sql\ddl\02_ref_staging.sql | docker compose exec -T db psql -U student -d transit -v ON_ERROR_STOP=1
+Get-Content sql\ddl\03_ref_3nf.sql | docker compose exec -T db psql -U student -d transit -v ON_ERROR_STOP=1
 ```
 
 ### Step 2: Load Reference Data & Normalize into 3NF
-1. Load `data/plans.csv` (57 plans), `data/buses.csv` (2,090 buses), and paginate through `GET /buses` (5,000 per page):
+1. Load `data/plans.csv` (57 plans), `data/buses.csv` (2,090 buses), and paginate through `GET /buses` (500 records per page) into staging tables:
    ```powershell
    python ingest\load_ref.py
    ```
-2. Transform reference data into Third Normal Form (3NF) and deduplicate zones (`EPSG:4326` & `EPSG:32637`):
+2. Transform reference data into Third Normal Form (3NF) and deduplicate spatial zones (`EPSG:4326` & `EPSG:32637`) by running `sql\transform\01_load_3nf.sql` in DBeaver, or via PowerShell:
    ```powershell
    Get-Content sql\transform\01_load_3nf.sql | docker compose exec -T db psql -U student -d transit -v ON_ERROR_STOP=1
    ```
 
 ### Step 3: Start Simulator Feed & Run Live WebSocket Ingester
-- **Option A — Full Fleet Graded Run (Default):**
-  Starts the entire fleet simulation and runs the Python ingester unattended until `"finished": true`:
-  ```powershell
-  curl.exe -X POST http://localhost:8080/simulator/start -H "content-type: application/json" -d "{}"
-  python ingest\ingest.py
-  ```
-- **Option B — Fast Development Run (Single Company Filter):**
-  Filters the local simulator to one company (`شركة أ`) for rapid testing:
-  ```powershell
-  curl.exe -X POST http://localhost:8080/simulator/start -H "content-type: application/json" -d '{\"filter\":{\"companies\":[\"شركة أ\"]}}'
-  python ingest\ingest.py
-  ```
+Starts the full fleet simulation and runs the Python ingester unattended until `"finished": true`:
+```powershell
+curl.exe -X POST http://localhost:8080/simulator/start -H "content-type: application/json" -d "{}"
+python ingest\ingest.py
+```
 
 ### Step 4: Run Data Quality & MobilityDB Transformations
-1. **Clean Raw Stream into Silver & DQ (`02_raw_to_silver.sql`):**
-   Converts device timestamps to simulated time (`sim_ms = windowStart + (dt - windowStart) * speedFactor`) and filters invalid coordinates, unknown buses, skewed clocks, late records, duplicates, and impossible jumps (>140 km/h):
+1. **Clean Raw Stream into Silver & DQ (`sql\transform\02_raw_to_silver.sql`):**
+   Backfills `run_no` from `raw.sim_status`, converts device timestamps to simulated time (`sim_ms = windowStart + (dt - windowStart) * speedFactor`), and filters invalid coordinates, unknown buses, skewed clocks, late records, duplicates, and impossible jumps (>140 km/h). Run the file in DBeaver, or via PowerShell:
    ```powershell
    Get-Content sql\transform\02_raw_to_silver.sql | docker compose exec -T db psql -U student -d transit -v ON_ERROR_STOP=1
    ```
-2. **Build Trajectories & Zone Dwell Events (`03_silver_to_mob.sql`):**
-   Constructs metric `tgeompoint` trajectories (`EPSG:32637`) splitting gaps > 5 minutes, and calculates entry, exit, and dwell durations within 30 m of assigned plan zones:
+2. **Build Trajectories & Zone Dwell Events (`sql\transform\03_silver_to_mob.sql`):**
+   Constructs metric `tgeompoint` trajectories (`EPSG:32637`) splitting gaps > 5 minutes, and calculates entry, exit, and dwell durations within 30 m of assigned plan zones. Run the file in DBeaver, or via PowerShell:
    ```powershell
    Get-Content sql\transform\03_silver_to_mob.sql | docker compose exec -T db psql -U student -d transit -v ON_ERROR_STOP=1
    ```
 
 ### Step 5: Execute Analytical Queries
+Run the three analytical query files (`sql\analytics\q1_bus_speed.sql`, `q2_index_benchmark.sql`, and `q3_row_rate.sql`) directly in DBeaver, or execute via PowerShell:
 ```powershell
 # Q1: Bus speed summary, 5 slowest plans, and entrance gate dwell analysis
 Get-Content sql\analytics\q1_bus_speed.sql | docker compose exec -T db psql -U student -d transit -v ON_ERROR_STOP=1
