@@ -1,3 +1,6 @@
+CREATE EXTENSION IF NOT EXISTS postgis;
+CREATE EXTENSION IF NOT EXISTS mobilitydb CASCADE;
+SET search_path TO public, ref, raw, silver, dq, mob, dw;
 
 -- ------------------------------------------------------------
 -- [1] الشركات
