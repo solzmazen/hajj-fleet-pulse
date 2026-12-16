@@ -68,7 +68,7 @@ class Ingester:
                 for r in rows:
                     await cp.write_row(r)
             await cur.execute(
-                "INSERT INTO raw.load_audit (rows_count, first_st, last_st) VALUES (%s, %s, %s)",
+                "INSERT INTO raw.load_audit (row_count, first_st, last_st) VALUES (%s, %s, %s)",
                 (len(rows), sts[0] if sts else None, sts[-1] if sts else None),
             )
         await conn.commit()
