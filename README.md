@@ -140,5 +140,5 @@ Get-Content sql\analytics\q3_row_rate.sql | docker compose exec -T db psql -U st
 
 ---
 
-## 5. AI Tools Disclosure
-- **Google Gemini:** Used for debugging SQL syntax and WKT geometry parsing issues, optimizing PostGIS/MobilityDB spatial queries, simplifying analytical scripts, and structuring project documentation. All code, schemas, and query outputs were independently tested, verified, and understood by the team.
+## 5. AI Tools Disclosureoptimizing PostGIS/MobilityDB spatial queries, simplifying analytical scripts
+- **Google Gemini:** Used for debugging SQL syntax and WKT geometry parsing issues, All codes, and query outputs were independently tested, verified, and understood by the team.

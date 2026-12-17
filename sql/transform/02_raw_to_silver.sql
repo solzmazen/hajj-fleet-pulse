@@ -5,49 +5,57 @@ SET search_path TO public, ref, raw, silver, dq, mob, dw;
 TRUNCATE TABLE silver.position, dq.rejected_position;
 
 -- 1. حساب الزمن المحاكى وتقييم الأخطاء الأساسية
+-- إنشاء جدول مؤقت لتجهيز البيانات وفحص القاعدة الأولى والثانية
 CREATE TEMP TABLE tmp_scored AS
-SELECT 
+SELECT
+    /* 1. الأعمدة الأساسية من جدول raw.position */
     raw.position.position_id,
     raw.position.b_id::int AS b_id,
-    COALESCE(raw.position.run_no, latest_sim.runs) AS run_no,
+    latest_sim.runs        AS run_no,
     raw.position.st,
     raw.position.dt,
-    raw.position.lt AS lat,
-    raw.position.ln AS lon,
-    raw.position.sp AS speed_kmh,
-    raw.position.ang AS heading_deg,
+    raw.position.lt        AS lat,
+    raw.position.ln        AS lon,
+    raw.position.sp        AS speed_kmh,
+    raw.position.ang       AS heading_deg,
     raw.position.ingested_at,
-    -- معادلة تحويل وقت الجهاز إلى الوقت المحاكى
-    to_timestamp((latest_sim.window_start + ((raw.position.dt - latest_sim.window_start) * latest_sim.speed_factor)) / 1000.0) AS sim_ts,
-    -- فرق التأخير بالثواني الحقيقية بين ساعة الجهاز وساعة السيرفر
-    ((raw.position.st - raw.position.dt) / 1000.0) AS clock_diff_sec,
-    -- القاعدة 1: فحص القيم الفارغة أو خارج حدود مكة أو السرعة/الاتجاه الخاطئ
+    /* 2. حساب وقت المحاكاة وفرق التأخير بالثواني */
+    to_timestamp(
+        (latest_sim.window_start + ((raw.position.dt - latest_sim.window_start) * latest_sim.speed_factor)) / 1000.0
+    ) AS sim_ts,
+    (raw.position.st - raw.position.dt) / 1000.0 AS clock_diff_sec,
+    /* 3. القاعدة الأولى: صحة الإحداثيات والسرعة والاتجاه (TRUE يعني سجل سيئ) */
     COALESCE(
-        raw.position.lt IS NULL OR raw.position.ln IS NULL OR raw.position.dt IS NULL OR raw.position.st IS NULL 
+        raw.position.lt IS NULL
+        OR raw.position.ln IS NULL
+        OR raw.position.dt IS NULL
+        OR raw.position.st IS NULL
         OR (raw.position.lt = 0 AND raw.position.ln = 0)
-        OR raw.position.lt NOT BETWEEN 21.0 AND 22.0 
+        OR raw.position.lt NOT BETWEEN 21.0 AND 22.0
         OR raw.position.ln NOT BETWEEN 39.5 AND 40.5
-        OR raw.position.sp NOT BETWEEN 0 AND 140 
+        OR raw.position.sp NOT BETWEEN 0 AND 140
         OR raw.position.ang NOT BETWEEN 0 AND 359,
         TRUE
     ) AS bad_coord,
-    -- القاعدة 2: فحص هل الحافلة مسجلة في المراجع أم لا
+    /* 4. القاعدة الثانية: وجود الحافلة في جدول المراجع */
     COALESCE(
-        raw.position.b_id IS NULL OR raw.position.b_id::int NOT IN (SELECT b_id FROM ref.bus_3nf),
+        raw.position.b_id IS NULL
+        OR raw.position.b_id::int NOT IN (SELECT b_id FROM ref.bus_3nf),
         TRUE
     ) AS bad_bus
 FROM raw.position
 CROSS JOIN (
-    SELECT runs, window_start, speed_factor 
-    FROM raw.sim_status 
-    ORDER BY polled_at DESC 
+    /* آخر حالة مسجلة من المحاكي */
+    SELECT runs, window_start, speed_factor
+    FROM raw.sim_status
+    ORDER BY polled_at DESC
     LIMIT 1
 ) AS latest_sim;
 
 -- 2. فحص انحراف الساعة، التأخير، والتكرار (مع COALESCE لمنع فخ NULL)
 CREATE TEMP TABLE tmp_checked AS
 SELECT 
-    tmp_scored.*,
+    tmp_scored.*, -- ينسخ كل اعمدة الجدول المكتوب
     -- القاعدة 3: انحراف ساعة الجهاز عن السيرفر بأكثر من 15 ثانية
     COALESCE(ABS(tmp_scored.clock_diff_sec) > 15.0, FALSE) AS bad_clock,
     -- القاعدة 4: وصول السجل متأخراً بأكثر من 30 ثانية
@@ -109,3 +117,10 @@ CREATE OR REPLACE VIEW dq.summary AS
 SELECT date_trunc('hour', rejected_at) AS hour_bucket, reason, COUNT(*) AS rejected_count
 FROM dq.rejected_position
 GROUP BY hour_bucket, reason;
+
+SELECT b_id,
+       run_no,
+       ST_AsText(startValue(traj)) AS start_point,
+       round((length(traj) / 1000.0)::numeric, 2) AS km
+FROM mob.bus_run
+LIMIT 10;

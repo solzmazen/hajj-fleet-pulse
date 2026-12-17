@@ -44,3 +44,4 @@ FROM mob.zone_event
 JOIN slowest_plans ON mob.zone_event.plan_id = slowest_plans.plan_id
 GROUP BY mob.zone_event.plan_id, mob.zone_event.role
 ORDER BY mob.zone_event.plan_id, avg_dwell_sec DESC;
+
