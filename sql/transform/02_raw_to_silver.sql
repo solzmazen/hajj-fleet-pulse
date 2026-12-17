@@ -56,7 +56,7 @@ CROSS JOIN (
 -- 2. فحص انحراف الساعة، التأخير، والتكرار (مع COALESCE لمنع فخ NULL)
 CREATE TEMP TABLE tmp_checked AS
 SELECT 
-    tmp_scored.*, -- ينسخ كل اعمدة الجدول المكتوب
+    tmp_scored.*,
     -- القاعدة 3: انحراف ساعة الجهاز عن السيرفر بأكثر من 15 ثانية
     COALESCE(ABS(tmp_scored.clock_diff_sec) > 15.0, FALSE) AS bad_clock,
     -- القاعدة 4: وصول السجل متأخراً بأكثر من 30 ثانية
@@ -76,8 +76,8 @@ SELECT
     CASE
         WHEN bad_coord THEN 'missing_or_out_of_range'
         WHEN bad_bus   THEN 'unknown_bus'
-        WHEN bad_clock THEN 'skewed_clock'
         WHEN is_late   THEN 'late_record'
+        WHEN bad_clock THEN 'skewed_clock'
         ELSE 'duplicate_or_out_of_order'
     END,
     COALESCE(sim_ts, ingested_at)
@@ -112,7 +112,7 @@ INSERT INTO silver.position (position_id, b_id, run_no, st, dt, sim_ts, geom, sp
 SELECT position_id, b_id, run_no, st, dt, sim_ts, pt, speed_kmh, heading_deg
 FROM tmp_clean
 WHERE bad_jump = FALSE
-ON CONFLICT (position_id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- 7. ملخص المرفوضات بالساعة
 CREATE OR REPLACE VIEW dq.summary AS

@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS mob.zone_event (
     exit_ts  timestamptz,
     dwell    interval
 );
+TRUNCATE TABLE mob.zone_event;
 
 
 
