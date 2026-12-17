@@ -12,7 +12,7 @@ SET enable_bitmapscan = off;
 EXPLAIN (ANALYZE, BUFFERS)
 SELECT *
 FROM silver.position
-WHERE b_id = 100005 AND run_no = 4
+WHERE b_id = 100005 AND run_no = 1
 ORDER BY sim_ts;
 
 -- Query B (Before): شغّله 5 مرات وخذ الوسيط
@@ -49,7 +49,7 @@ ANALYZE silver.position;
 EXPLAIN (ANALYZE, BUFFERS)
 SELECT *
 FROM silver.position
-WHERE b_id = 100005 AND run_no = 4
+WHERE b_id = 100005 AND run_no = 1
 ORDER BY sim_ts;
 
 -- Query B (After):
@@ -64,8 +64,6 @@ SELECT b_id, COUNT(*)
 FROM silver.position
 WHERE speed_kmh > 5
 GROUP BY b_id;
-
-
 
 -- for gets some info to report
 SELECT indexrelname, pg_size_pretty(pg_relation_size(indexrelid)) AS size

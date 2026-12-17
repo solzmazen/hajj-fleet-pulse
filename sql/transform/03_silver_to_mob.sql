@@ -47,8 +47,7 @@ CREATE TABLE IF NOT EXISTS mob.zone_event (
     dwell    interval
 );
 
--- تفريغ الاحداث السابقة قبل اعادة الحساب لمنع تكرار الصفوف عند اعادة التشغيل
-TRUNCATE TABLE mob.zone_event;
+
 
 WITH zone_hits AS (
     SELECT

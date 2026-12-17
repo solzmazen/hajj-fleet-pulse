@@ -33,7 +33,7 @@ SELECT
         OR (raw.position.lt = 0 AND raw.position.ln = 0)
         OR raw.position.lt NOT BETWEEN 21.0 AND 22.0
         OR raw.position.ln NOT BETWEEN 39.5 AND 40.5
-        OR raw.position.sp NOT BETWEEN 0 AND 140
+        OR raw.position.sp NOT BETWEEN 0 AND 85
         OR raw.position.ang NOT BETWEEN 0 AND 359,
         TRUE
     ) AS bad_coord,
@@ -52,6 +52,7 @@ CROSS JOIN (
     LIMIT 1
 ) AS latest_sim;
 
+
 -- 2. فحص انحراف الساعة، التأخير، والتكرار (مع COALESCE لمنع فخ NULL)
 CREATE TEMP TABLE tmp_checked AS
 SELECT 
@@ -66,6 +67,7 @@ SELECT
         FALSE
     ) AS is_dup
 FROM tmp_scored;
+
 
 -- 3. نقل المرفوضات (أول 5 قواعد) إلى جدول dq.rejected_position
 INSERT INTO dq.rejected_position (position_id, reason, rejected_at)
@@ -92,7 +94,7 @@ SELECT
         (ST_DistanceSphere(
             ST_SetSRID(ST_MakePoint(lon, lat), 4326),
             LAG(ST_SetSRID(ST_MakePoint(lon, lat), 4326)) OVER (PARTITION BY b_id, run_no ORDER BY sim_ts)
-        ) / NULLIF(EXTRACT(EPOCH FROM (sim_ts - LAG(sim_ts) OVER (PARTITION BY b_id, run_no ORDER BY sim_ts))), 0)) * 3.6 > 140,
+        ) / NULLIF(EXTRACT(EPOCH FROM (sim_ts - LAG(sim_ts) OVER (PARTITION BY b_id, run_no ORDER BY sim_ts))), 0)) * 3.6 > 80,
         FALSE
     ) AS bad_jump
 FROM tmp_checked
@@ -117,10 +119,3 @@ CREATE OR REPLACE VIEW dq.summary AS
 SELECT date_trunc('hour', rejected_at) AS hour_bucket, reason, COUNT(*) AS rejected_count
 FROM dq.rejected_position
 GROUP BY hour_bucket, reason;
-
-SELECT b_id,
-       run_no,
-       ST_AsText(startValue(traj)) AS start_point,
-       round((length(traj) / 1000.0)::numeric, 2) AS km
-FROM mob.bus_run
-LIMIT 10;

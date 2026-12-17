@@ -28,20 +28,19 @@ LIMIT 5;
 
 -- 3. ازمنة الانتظار في المناطق لتفسير بطء ابطا 5 خطط
 WITH slowest_plans AS (
-    SELECT ref.bus_plan.plan_id
-    FROM dw.bus_speed_summary
-    JOIN ref.bus_plan ON dw.bus_speed_summary.b_id = ref.bus_plan.b_id
-    GROUP BY ref.bus_plan.plan_id
-    ORDER BY AVG(dw.bus_speed_summary.avg_kmh) ASC
+    SELECT bp.plan_id
+    FROM dw.bus_speed_summary s
+    JOIN ref.bus_plan bp ON s.b_id = bp.b_id
+    GROUP BY bp.plan_id
+    ORDER BY AVG(s.avg_kmh) ASC
     LIMIT 5
 )
-SELECT
-    mob.zone_event.plan_id,
-    mob.zone_event.role,
+SELECT DISTINCT ON (z.plan_id)
+    z.plan_id,
+    z.role AS top_delay_role,
     COUNT(*) AS visits,
-    ROUND(AVG(EXTRACT(EPOCH FROM mob.zone_event.dwell))::numeric, 1) AS avg_dwell_sec
-FROM mob.zone_event
-JOIN slowest_plans ON mob.zone_event.plan_id = slowest_plans.plan_id
-GROUP BY mob.zone_event.plan_id, mob.zone_event.role
-ORDER BY mob.zone_event.plan_id, avg_dwell_sec DESC;
-
+    ROUND(AVG(EXTRACT(EPOCH FROM z.dwell))::numeric, 1) AS avg_dwell_sec
+FROM mob.zone_event z
+JOIN slowest_plans sp ON z.plan_id = sp.plan_id
+GROUP BY z.plan_id, z.role
+ORDER BY z.plan_id, avg_dwell_sec DESC;
